@@ -1,0 +1,12 @@
+services:
+  grafik:
+    build: .
+    container_name: grafik
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=Europe/Warsaw
+      - HASLO=${HASLO:-}        # ustaw w pliku .env, żeby wymagać hasła
+    volumes:
+      - ./data:/data            # tu leży baza grafik.db

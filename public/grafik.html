@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grafik</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div><h1>Grafik</h1><div class="sub" id="range"></div></div>
+  <div class="bar">
+    <a class="btn" href="index.html">Strona główna</a>
+    <button id="refresh">Odśwież</button>
+    <button class="pri" id="zosia">Dodaj zmiany Zosi</button>
+    <button id="wyjazd">Dodaj wyjazdy</button>
+    <button id="stale">Dodaj stałe</button>
+    <button id="plany">Długoterminowe plany</button>
+    <button id="usun">Usuń zmiany</button>
+  </div>
+</header>
+<div class="legend" id="legend"></div>
+<div class="msg" id="msg"></div>
+<div class="wrap"><table id="grid"></table></div>
+<dialog id="dlg"></dialog>
+
+<script>
+var OS=[{n:'Zosia',c:'#cfe2f3'},{n:'Basia',c:'#fff2cc'},{n:'Werka',c:'#ead1dc'},{n:'Malwi',c:'#d9ead3'}];
+var DNI=['Poniedziałek','Wtorek','Środa','Czwartek','Piątek','Sobota','Niedziela'];
+var ZM=[{n:'Poran',s:'5:30',e:'15:00'},{n:'Lejt',s:'14:30',e:'23:30'},{n:'Przejście',s:'9:00',e:'17:00'}];
+var START=5,END=24,KROK=30,NS=(END-START)*60/KROK,KEEP=7,DZIEN={od:'5:00',do:'23:00'};
+var wpisy=[],stale=[];
+
+function pad(n){return String(n).padStart(2,'0')}
+function ymd(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function pd(s){var m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?new Date(+m[1],+m[2]-1,+m[3]):null}
+function addD(d,n){return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n)}
+function midnight(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate())}
+function monday(d){var x=midnight(d);return addD(x,-((x.getDay()+6)%7))}
+function fm(d){return pad(d.getDate())+'.'+pad(d.getMonth()+1)}
+function mins(s){var p=String(s).split(':');return +p[0]*60+(+p[1]||0)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function say(t,bad){var m=document.getElementById('msg');m.textContent=t;m.className='msg'+(bad?' bad':'')}
+function v(id){return document.getElementById(id).value}
+function err(t){document.getElementById('err').textContent=t}
+
+/* ---------- dane z bazy ---------- */
+async function api(sciezka,opcje){
+  var r=await fetch(sciezka,opcje),t='';
+  if(!r.ok){try{t=(await r.json()).blad}catch(e){}throw new Error(t||('błąd '+r.status))}
+  return r.json();
+}
+async function wczytaj(){
+  say('Wczytuję…');
+  try{var d=await api('api/dane');wpisy=d.wpisy;stale=d.stale;say('')}
+  catch(e){say('Nie udało się wczytać danych: '+e.message,true)}
+  render();
+}
+
+/* ---------- grafik ---------- */
+function render(){
+  var t=midnight(new Date()),pon=monday(t),today=ymd(t),no=OS.length,cells={},taken={},seq=0;
+  document.getElementById('range').textContent=fm(pon)+' – '+fm(addD(pon,6))+'.'+addD(pon,6).getFullYear();
+  document.getElementById('legend').innerHTML=OS.map(function(o){return '<span><i class="sw" style="background:'+o.c+'"></i>'+o.n+'</span>'}).join('');
+  function key(d,o,r){return d+'|'+o+'|'+r}
+  function put(d,o,od,doo,opis,block){
+    var id=++seq,s=Math.max(Math.floor((mins(od)-START*60)/KROK),0),e=Math.min(Math.ceil((mins(doo)-START*60)/KROK),NS);
+    for(var r=s;r<e;r++){
+      if(!block&&taken[key(d,o,r)])continue;
+      cells[key(d,o,r)]={id:id,desc:opis,c:OS[o].c};
+      if(block)taken[key(d,o,r)]=1;
+    }
+  }
+  wpisy.forEach(function(e){            // wpisy nadrzędne
+    var dt=pd(e.data),o=OS.findIndex(function(x){return x.n===e.osoba});
+    if(!dt||o<0)return;
+    var d=Math.round((dt-pon)/864e5);
+    if(d<0||d>6)return;
+    put(d,o,e.godz_od,e.godz_do,e.opis,true);
+  });
+  stale.forEach(function(f){            // stałe tylko w wolnych komórkach
+    var o=OS.findIndex(function(x){return x.n===f.osoba});
+    if(o<0)return;
+    var dt=addD(pon,f.dzien),a=pd(f.obowiazuje_od),b=pd(f.obowiazuje_do);
+    if(a&&dt<a)return;if(b&&dt>b)return;
+    put(f.dzien,o,f.godz_od,f.godz_do,f.opis,false);
+  });
+  var h='<thead><tr><th style="width:46px;position:sticky;left:0;z-index:3;background:var(--card)"></th>';
+  DNI.forEach(function(n,i){var d=addD(pon,i);h+='<th class="day'+(ymd(d)===today?' today':'')+'" colspan="'+no+'">'+n+' '+fm(d)+'</th>'});
+  h+='</tr><tr><th style="position:sticky;left:0;z-index:3;background:var(--card)"></th>';
+  DNI.forEach(function(){OS.forEach(function(o){h+='<th class="pp" style="background:'+o.c+'" title="'+o.n+'">'+o.n.charAt(0)+'</th>'})});
+  h+='</tr></thead><tbody>';
+  for(var r=0;r<NS;r++){
+    var m=START*60+r*KROK;
+    h+='<tr><td class="t">'+(r%2===0?Math.floor(m/60)+':'+pad(m%60):'')+'</td>';
+    for(var d=0;d<7;d++)for(var o=0;o<no;o++){
+      var c=cells[key(d,o,r)],pv=cells[key(d,o,r-1)],cls='c'+(o===0?' a':'')+(o===no-1?' z':'');
+      if(c)h+='<td class="'+cls+'" style="background:'+c.c+'" title="'+esc(OS[o].n+': '+c.desc)+'">'+((!pv||pv.id!==c.id)?esc(c.desc):'')+'</td>';
+      else h+='<td class="'+cls+'"></td>';
+    }
+    h+='</tr>';
+  }
+  document.getElementById('grid').innerHTML=h+'</tbody>';
+}
+
+/* ---------- okienka ---------- */
+var dlg=document.getElementById('dlg');
+function modal(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal()}
+function osOpts(){return OS.map(function(o){return '<option>'+o.n+'</option>'}).join('')}
+function zamknij(){dlg.close()}
+async function zapisz(tabela,rows){
+  try{await api('api/'+tabela,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rows)})}
+  catch(e){err('Błąd zapisu: '+e.message);return false}
+  dlg.close();await wczytaj();return true;
+}
+
+function otworzZosia(){
+  var pon=monday(new Date());
+  var dni=DNI.map(function(n,i){var d=addD(pon,i);return '<option value="'+ymd(d)+'">'+n+' '+fm(d)+'</option>'}).join('');
+  var zm=ZM.map(function(z,i){return '<option value="'+i+'">'+z.n+' ('+z.s+'–'+z.e+')</option>'}).join('');
+  modal('<h2>Dodaj zmianę Zosi</h2><label>Wybierz dzień<select id="z-day">'+dni+'</select></label>'+
+    '<label>Wybierz zmianę<select id="z-sh">'+zm+'</select></label><div class="err" id="err"></div>'+
+    '<div class="acts"><button onclick="zamknij()">Anuluj</button><button class="pri" id="z-ok">Dodaj</button></div>');
+  document.getElementById('z-ok').onclick=function(){
+    var z=ZM[+v('z-sh')];
+    zapisz('wpisy',[{data:v('z-day'),osoba:'Zosia',godz_od:z.s,godz_do:z.e,opis:z.n}]);
+  };
+}
+
+function otworzWyjazd(){
+  var dzis=ymd(new Date());
+  modal('<h2>Dodaj wyjazd</h2><label>Osoba<select id="w-os">'+osOpts()+'</select></label>'+
+    '<div class="row"><div><label>Od dnia<input type="date" id="w-od" value="'+dzis+'"></label></div><div><label>Do dnia<input type="date" id="w-do" value="'+dzis+'"></label></div></div>'+
+    '<label>Godzina wyjazdu pierwszego dnia<input type="time" id="w-god" value="17:00"></label>'+
+    '<label>Opis<input type="text" id="w-opis" value="wyjazd"></label><div class="err" id="err"></div>'+
+    '<div class="acts"><button onclick="zamknij()">Anuluj</button><button class="pri" id="w-ok">Dodaj</button></div>');
+  document.getElementById('w-ok').onclick=function(){
+    var a=pd(v('w-od')),b=pd(v('w-do'));
+    if(!a||!b)return err('Wybierz obie daty.');
+    if(b<a)return err('Data końca nie może być wcześniejsza niż początku.');
+    if((b-a)/864e5>120)return err('Wyjazd może trwać maksymalnie 120 dni.');
+    var g=String(Date.now()),rows=[];
+    for(var d=a,i=0;d<=b;d=addD(d,1),i++){
+      rows.push({data:ymd(d),osoba:v('w-os'),godz_od:i===0?v('w-god').replace(/^0/,''):DZIEN.od,godz_do:DZIEN.do,opis:v('w-opis'),grupa:g});
+    }
+    zapisz('wpisy',rows);
+  };
+}
+
+/* pozycje do list: wyjazd (wiele dni) jest jedną pozycją */
+function pozycje(zStalymi){
+  var out=[],grupy={};
+  wpisy.forEach(function(e){
+    if(e.grupa){
+      var g=grupy[e.grupa];
+      if(!g){g=grupy[e.grupa]={tabela:'wpisy',ids:[],od:e.data,do:e.data,osoba:e.osoba,opis:e.opis};out.push(g)}
+      g.ids.push(e.id);if(e.data<g.od)g.od=e.data;if(e.data>g.do)g.do=e.data;
+    }else out.push({tabela:'wpisy',ids:[e.id],etykieta:fmt(e.data)+' '+e.osoba+' '+e.godz_od+'–'+e.godz_do+' '+e.opis});
+  });
+  out.forEach(function(g){if(!g.etykieta)g.etykieta=fmt(g.od)+' → '+fmt(g.do)+' '+g.osoba+' '+g.opis+' (wyjazd)'});
+  if(zStalymi)stale.forEach(function(f){
+    var z=(f.obowiazuje_od||f.obowiazuje_do)?' ['+(f.obowiazuje_od||'…')+' → '+(f.obowiazuje_do||'…')+']':'';
+    out.push({tabela:'stale',ids:[f.id],etykieta:'stałe: '+DNI[f.dzien]+' '+f.osoba+' '+f.godz_od+'–'+f.godz_do+' '+f.opis+z});
+  });
+  return out;
+}
+function fmt(s){var d=pd(s);return d?fm(d)+'.'+d.getFullYear():s}
+
+function otworzPlany(){
+  var p=pozycje(false);
+  modal('<h2>Długoterminowe plany</h2><ul class="l">'+(p.length?p.map(function(x){return '<li>'+esc(x.etykieta)+'</li>'}).join(''):'<li>Brak wpisów.</li>')+'</ul>'+
+    '<div class="acts"><button onclick="zamknij()">Zamknij</button></div>');
+}
+
+function otworzUsun(){
+  var p=pozycje(true);
+  modal('<h2>Usuń zmiany</h2><ul class="l">'+(p.length?p.map(function(x,i){return '<li><label><input type="checkbox" value="'+i+'">'+esc(x.etykieta)+'</label></li>'}).join(''):'<li>Brak pozycji.</li>')+'</ul>'+
+    '<div class="err" id="err"></div><div class="acts"><button onclick="zamknij()">Anuluj</button><button class="pri" id="u-ok">Usuń zaznaczone</button></div>');
+  document.getElementById('u-ok').onclick=async function(){
+    var wyb=Array.prototype.slice.call(dlg.querySelectorAll('input:checked')).map(function(c){return p[+c.value]});
+    if(!wyb.length)return err('Zaznacz, co usunąć.');
+    for(var i=0;i<wyb.length;i++){
+      try{await api('api/'+wyb[i].tabela+'?ids='+wyb[i].ids.join(','),{method:'DELETE'})}
+      catch(e){return err('Błąd usuwania: '+e.message)}
+    }
+    dlg.close();wczytaj();
+  };
+}
+
+function otworzStale(){
+  modal('<h2>Dodaj stałe zajęcia</h2><label>Dzień tygodnia<select id="s-dz">'+DNI.map(function(n,i){return '<option value="'+i+'">'+n+'</option>'}).join('')+'</select></label>'+
+    '<label>Osoba<select id="s-os">'+osOpts()+'</select></label>'+
+    '<div class="row"><div><label>Od<input type="time" id="s-od" value="08:00"></label></div><div><label>Do<input type="time" id="s-do" value="12:00"></label></div></div>'+
+    '<label>Opis<input type="text" id="s-opis" value="studia"></label>'+
+    '<div class="row"><div><label>Obowiązuje od (opcjonalnie)<input type="date" id="s-vf"></label></div><div><label>do (opcjonalnie)<input type="date" id="s-vt"></label></div></div>'+
+    '<div class="err" id="err"></div><div class="acts"><button onclick="zamknij()">Anuluj</button><button class="pri" id="s-ok">Dodaj</button></div>');
+  document.getElementById('s-ok').onclick=function(){
+    if(!v('s-od')||!v('s-do')||v('s-od')>=v('s-do'))return err('Podaj poprawne godziny.');
+    zapisz('stale',[{dzien:+v('s-dz'),osoba:v('s-os'),godz_od:v('s-od').replace(/^0/,''),godz_do:v('s-do').replace(/^0/,''),opis:v('s-opis'),obowiazuje_od:v('s-vf')||null,obowiazuje_do:v('s-vt')||null}]);
+  };
+}
+document.getElementById('stale').onclick=otworzStale;
+document.getElementById('refresh').onclick=wczytaj;
+document.getElementById('zosia').onclick=otworzZosia;
+document.getElementById('wyjazd').onclick=otworzWyjazd;
+document.getElementById('plany').onclick=otworzPlany;
+document.getElementById('usun').onclick=otworzUsun;
+wczytaj();
+</script>
+</body>
+</html>
