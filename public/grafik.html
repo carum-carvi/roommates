@@ -17,6 +17,7 @@
     <button id="stale">Dodaj stałe</button>
     <button id="plany">Długoterminowe plany</button>
     <button id="usun">Usuń zmiany</button>
+    <button id="out">Wyloguj</button>
   </div>
 </header>
 <div class="legend" id="legend"></div>
@@ -24,6 +25,7 @@
 <div class="wrap"><table id="grid"></table></div>
 <dialog id="dlg"></dialog>
 
+<script src="auth.js"></script>
 <script>
 var OS=[{n:'Zosia',c:'#cfe2f3'},{n:'Basia',c:'#fff2cc'},{n:'Werka',c:'#ead1dc'},{n:'Malwi',c:'#d9ead3'}];
 var DNI=['Poniedziałek','Wtorek','Środa','Czwartek','Piątek','Sobota','Niedziela'];
@@ -47,6 +49,7 @@ function err(t){document.getElementById('err').textContent=t}
 /* ---------- dane z bazy ---------- */
 async function api(sciezka,opcje){
   var r=await fetch(sciezka,opcje),t='';
+  if(r.status===401){location.href='login.html';return new Promise(function(){})}
   if(!r.ok){try{t=(await r.json()).blad}catch(e){}throw new Error(t||('błąd '+r.status))}
   return r.json();
 }
@@ -200,6 +203,7 @@ function otworzStale(){
   };
 }
 document.getElementById('stale').onclick=otworzStale;
+document.getElementById('out').onclick=wyloguj;
 document.getElementById('refresh').onclick=wczytaj;
 document.getElementById('zosia').onclick=otworzZosia;
 document.getElementById('wyjazd').onclick=otworzWyjazd;

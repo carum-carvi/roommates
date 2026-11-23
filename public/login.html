@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logowanie</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .box{width:min(360px,92vw);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px;text-align:left}
+  .tabs{display:flex;gap:6px;margin:14px 0 4px}
+  .tabs button{flex:1}
+  .tabs button.on{background:var(--acc);color:var(--accfg);border-color:var(--acc);font-weight:700}
+  .box .btn,.box .go{width:100%;margin-top:16px;text-align:center}
+  input[type=password]{width:100%;padding:6px;margin-top:3px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+</style>
+</head>
+<body>
+<main class="home">
+  <div><h1>Mieszkanie</h1><div class="sub">Zaloguj się, żeby zobaczyć grafik</div></div>
+  <form class="box" id="f" autocomplete="on">
+    <div class="tabs">
+      <button type="button" id="t-in" class="on">Zaloguj</button>
+      <button type="button" id="t-up">Załóż konto</button>
+    </div>
+    <label>Login<input type="text" id="login" autocomplete="username" required></label>
+    <label>Hasło<input type="password" id="haslo" autocomplete="current-password" minlength="8" required></label>
+    <label id="l2" hidden>Powtórz hasło<input type="password" id="haslo2" autocomplete="new-password" minlength="8"></label>
+    <div class="err" id="err" role="alert"></div>
+    <button class="pri go" id="go" type="submit">Zaloguj</button>
+  </form>
+</main>
+<script>
+var tryb='in';
+function el(i){return document.getElementById(i)}
+function ustaw(t){
+  tryb=t;
+  el('t-in').className=t==='in'?'on':'';el('t-up').className=t==='up'?'on':'';
+  el('l2').hidden=t!=='up';el('haslo2').required=t==='up';
+  el('haslo').autocomplete=t==='up'?'new-password':'current-password';
+  el('go').textContent=t==='up'?'Załóż konto':'Zaloguj';
+  el('err').textContent='';
+}
+el('t-in').onclick=function(){ustaw('in')};
+el('t-up').onclick=function(){ustaw('up')};
+
+el('f').onsubmit=async function(ev){
+  ev.preventDefault();
+  var login=el('login').value.trim().toLowerCase(),haslo=el('haslo').value,err=el('err');
+  err.textContent='';
+  if(!/^[a-z0-9._-]{2,30}$/.test(login))return err.textContent='Login: 2–30 znaków (małe litery, cyfry, kropka, myślnik, podkreślnik).';
+  if(haslo.length<8)return err.textContent='Hasło musi mieć co najmniej 8 znaków.';
+  if(tryb==='up'&&haslo!==el('haslo2').value)return err.textContent='Hasła nie są takie same.';
+  el('go').disabled=true;
+  try{
+    // login jest zamieniany na wewnętrzny adres, prawdziwy e-mail nie jest potrzebny
+    var email=login+'@grafik.local';
+    var r=await fetch(tryb==='up'?'/api/auth/sign-up/email':'/api/auth/sign-in/email',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(tryb==='up'?{email:email,password:haslo,name:login}:{email:email,password:haslo})
+    });
+    if(r.ok){location.href='/';return}
+    var d={};try{d=await r.json()}catch(e){}
+    if(tryb==='in')err.textContent='Nieprawidłowy login lub hasło.';
+    else err.textContent='Nie udało się założyć konta. Rejestracja może być wyłączona albo login jest zajęty.'+(d.message?' ('+d.message+')':'');
+  }catch(e){err.textContent='Brak połączenia z serwerem.'}
+  el('go').disabled=false;
+};
+</script>
+</body>
+</html>

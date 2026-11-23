@@ -7,6 +7,9 @@ services:
       - "8080:8080"
     environment:
       - TZ=Europe/Warsaw
-      - HASLO=${HASLO:-}        # ustaw w pliku .env, żeby wymagać hasła
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?Ustaw BETTER_AUTH_SECRET w pliku .env}
+      - BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:8080}
+      - TRUSTED_ORIGINS=${TRUSTED_ORIGINS:-}
+      - ALLOW_SIGNUP=${ALLOW_SIGNUP:-false}
     volumes:
-      - ./data:/data            # tu leży baza grafik.db
+      - ./data:/data            # grafik.db (dane) i auth.db (konta)
