@@ -7,7 +7,6 @@ import { DatabaseSync } from 'node:sqlite';
 import Database from 'better-sqlite3';
 import { betterAuth } from 'better-auth';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
-import { getMigrations } from 'better-auth/db';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
@@ -37,8 +36,10 @@ const auth = betterAuth({
     minPasswordLength: 8,
   },
 });
-const { runMigrations } = await getMigrations(auth.options);   // tworzy tabele kont przy starcie
-await runMigrations();
+let getMigrations;
+try { ({ getMigrations } = await import('better-auth/db/migration')); }
+catch { ({ getMigrations } = await import('better-auth/db')); }
+const { runMigrations } = await getMigrations(auth.options);await runMigrations();
 const authHandler = toNodeHandler(auth);
 const sesja = async req => {
   try { return await auth.api.getSession({ headers: fromNodeHeaders(req.headers) }); }
